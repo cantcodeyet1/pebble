@@ -79,7 +79,6 @@ function assignMixedTypes(pool: Logos[]): QuestionType[] {
     let t = assignments[i];
     const hasSyns = !!l.synonyms?.length;
     if (t === "synonym" && !hasSyns) t = "blank";
-    if (t === "write" && l.masteryLevel < 1) t = "usage";
     return t;
   });
 }
@@ -348,9 +347,15 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
 
     let questions: BoutQuestion[];
     if (trainingStyle === "mixed") {
-      const shuffledPool = shuffle(pool);
-      const types = assignMixedTypes(shuffledPool);
-      questions = shuffledPool.map((l, i) => buildQuestion(l, types[i], logoi, contentMap.get(l.id)));
+      if (pool.length === 1) {
+        const repeatedPool = Array(4).fill(pool[0])
+        const types = assignMixedTypes(repeatedPool);
+        questions = repeatedPool.map((l, i) => buildQuestion(l, types[i], logoi, contentMap.get(l.id)));
+      } else {
+        const shuffledPool = shuffle(pool);
+        const types = assignMixedTypes(shuffledPool);
+        questions = shuffledPool.map((l, i) => buildQuestion(l, types[i], logoi, contentMap.get(l.id)));
+      }
     } else {
       questions = shuffle(pool).map((l) =>
         buildQuestion(l, trainingStyle as QuestionType, logoi, contentMap.get(l.id)),
@@ -380,7 +385,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
       mastery_level: newLevel,
       next_review_date: nextReview,
       last_drilled_at: new Date().toISOString(),
-    }).catch(() => {});
+    }).catch(() => { });
   };
 
   const pickAnswer = (idx: number) => {
@@ -415,7 +420,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
       if (mode === "drill") {
         recordActivity();
         const today = new Date().toISOString().slice(0, 10);
-        recordActivityDb(today).catch(() => {});
+        recordActivityDb(today).catch(() => { });
       }
     }
   };
@@ -434,7 +439,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
       const nowStarred = !next.has(id);
       if (nowStarred) next.add(id);
       else next.delete(id);
-      updateLogos(id, { starred: nowStarred }).catch(() => {});
+      updateLogos(id, { starred: nowStarred }).catch(() => { });
       return next;
     });
   };
@@ -469,7 +474,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
           mastery_level: newLevel,
           next_review_date: nextReview,
           last_drilled_at: new Date().toISOString(),
-        }).catch(() => {});
+        }).catch(() => { });
       }
     } catch {
       // silent — leave feedback bar as-is
@@ -497,7 +502,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
       const nowStarred = !next.has(id);
       if (nowStarred) next.add(id);
       else next.delete(id);
-      updateLogos(id, { starred: nowStarred }).catch(() => {});
+      updateLogos(id, { starred: nowStarred }).catch(() => { });
       return next;
     });
   };
@@ -753,15 +758,15 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
                 <div className="q-text">
                   {currentQ.qType === "blank"
                     ? (() => {
-                        const [before, after = ""] = currentQ.prompt.split("______");
-                        return (
-                          <>
-                            {before}
-                            <span className="blank">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
-                            {after}
-                          </>
-                        );
-                      })()
+                      const [before, after = ""] = currentQ.prompt.split("______");
+                      return (
+                        <>
+                          {before}
+                          <span className="blank">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+                          {after}
+                        </>
+                      );
+                    })()
                     : currentQ.prompt}
                 </div>
               </div>
