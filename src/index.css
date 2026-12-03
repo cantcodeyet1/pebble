@@ -385,6 +385,17 @@ body::before {
   background: rgba(212, 160, 23, 0.06);
   display: flex;
 }
+
+.logoi-audio.loading {
+  animation: pulse 1s ease-in-out infinite;
+}
+
+.logoi-audio.playing {
+  box-shadow: 0 0 12px rgba(212, 160, 23, 0.5);
+  animation: pulse 1s ease-in-out infinite;
+}
+
+
 .lotd-sub {
   font-size: 11px;
   color: var(--text-dim);
