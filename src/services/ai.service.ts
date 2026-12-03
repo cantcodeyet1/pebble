@@ -6,6 +6,8 @@ const groq = new Groq({
   dangerouslyAllowBrowser: true
 })
 
+const GROQ_MODEL = 'openai/gpt-oss-20b'
+
 export type ClassifyResult = {
   logos: string
   tier: 'Word' | 'Phrase'
@@ -22,7 +24,8 @@ export async function classify (
   contextSentence?: string
 ): Promise<ClassifyResult> {
   const response = await groq.chat.completions.create({
-    model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+    model: GROQ_MODEL,
+    reasoning_effort: 'low',
     messages: [
       {
         role: 'system',
@@ -80,7 +83,8 @@ export async function generateSessionContent (
   distractors: string[]
 ): Promise<SessionContent> {
   const response = await groq.chat.completions.create({
-    model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+    model: GROQ_MODEL,
+    reasoning_effort: 'low',
     messages: [
       {
         role: 'system',
@@ -122,7 +126,8 @@ export async function generateLOTD (
   existingEntries: String[]
 ): Promise<WotdResult> {
   const response = await groq.chat.completions.create({
-    model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+    model: GROQ_MODEL,
+    reasoning_effort: 'low',
     messages: [
       {
         role: 'system',
@@ -170,7 +175,8 @@ export async function evaluateSentence (
   sentence: string
 ): Promise<EvalResult> {
   const response = await groq.chat.completions.create({
-    model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+    model: GROQ_MODEL,
+    reasoning_effort: 'low',
     messages: [
       {
         role: 'system',
@@ -204,7 +210,8 @@ export async function challengeGrading (
   userChallenge: string
 ): Promise<ChallengeResult> {
   const response = await groq.chat.completions.create({
-    model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+    model: GROQ_MODEL,
+    reasoning_effort: 'low',
     messages: [
       {
         role: 'system',
