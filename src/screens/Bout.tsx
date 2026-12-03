@@ -11,7 +11,7 @@ import {
   ChallengeResult,
 } from "../services/ai.service";
 
-export type Mode = "drill" | "askesis" | "enky";
+export type Mode = "drill" | "askesis";
 export type Filter = "starred" | "weak" | "mild" | "strong" | "new" | "register" | "manual" | "random";
 export type TierFilter = "all" | "word" | "phrase";
 export type TrainingStyle = "mixed" | "blank" | "synonym" | "usage" | "write";
@@ -423,7 +423,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
   const exitBout = () => {
     setBoutOpen(false);
     setBoutDone(false);
-    onExit(mode === "enky" ? 3 : 0);
+    onExit(mode === "askesis" ? 3 : 0);
   };
 
   const toggleStar = () => {
@@ -715,7 +715,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
                   ) : (
                     <AgoraIcon size={16} color="var(--gold)" />
                   )}
-                  {mode === "drill" ? "Agon" : mode === "enky" ? "Enky" : "Askesis"}
+                  {mode === "drill" ? "Agon" : "Askesis"}
                 </div>
                 <button
                   className={`bout-star${boutStarred.has(currentQ.logos.id) ? " starred" : ""}`}
