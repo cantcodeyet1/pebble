@@ -55,12 +55,13 @@ async function displayLogoi(): Promise<void> {
     if (!logos) {
       const existingEntries = usePebbleStore.getState().logoi.map((l) => l.text);
       const result = await generateLOTD(existingEntries);
+      logoi = result.entries.filter(entry => entry.word && entry.phrase)
 
       console.log("entries", result);
 
       const today = new Date();
 
-      logoi = result.entries.map((entry: any, i: number) => {
+      logoi = logoi.map((entry: any, i: number) => {
         const d = new Date(today);
         d.setDate(today.getDate() + i);
 
