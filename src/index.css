@@ -940,6 +940,7 @@ body::before {
     background 0.15s,
     transform 0.1s;
   margin-top: auto;
+  margin-bottom: 1rem;
   flex-shrink: 0;
 }
 .pal-enter-btn:active {
