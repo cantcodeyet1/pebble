@@ -10,3 +10,5 @@ coverage/
 pebble.db
 CLAUDE.MD
 android
+.vercel
+.env*

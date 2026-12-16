@@ -559,10 +559,23 @@ body::before {
   box-shadow: 0 0 0 3px rgba(212, 160, 23, 0.16);
 }
 
+/* Home column: fills the screen when there is room, scrolls (never squashes) when there is not */
+.ecc-col {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 100%;
+  flex-shrink: 0; /* the screen scrolls; the column must not be shrunk to fit it */
+  padding-bottom: 14px;
+}
+.ecc-col > * {
+  flex-shrink: 0;
+}
+
 /* Quote card */
 .quote-card {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
+  min-height: 132px;
   position: relative;
   overflow: hidden;
   display: flex;

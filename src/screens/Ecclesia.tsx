@@ -31,7 +31,7 @@ export const Ecclesia = () => {
   const quote = quotes[Math.floor(Date.now() / 3_600_000) % quotes.length];
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18, height: "100%" }}>
+    <div className="ecc-col">
       {/* Header */}
       <div className="ecclesia-header" style={{ flexShrink: 0 }}>
         <div>
