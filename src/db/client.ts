@@ -6,7 +6,7 @@ const client = createClient({
 })
 
 export async function initDb(): Promise<void> {
-  // no-op for now — offline sync to be added later
+  // no-op for now - offline sync to be added later
 }
 
 export function getConn() {

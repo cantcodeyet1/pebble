@@ -2,6 +2,8 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { usePebbleStore } from '../store';
 import { Bout, BoutHandle, Mode, Filter, TierFilter, TrainingStyle } from './Bout';
+import { Arrow } from "../components/Arrow";
+import { isDue } from "../lib/srs";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -58,6 +60,8 @@ export const Palaestra = () => {
   const boutRef = useRef<BoutHandle>(null);
 
   // Panel state
+  // Launched from a single word ("Train this word"): the earlier steps don't apply, so no back button
+  const fromWord = (locState.manualIds?.length ?? 0) > 0;
   const [step, setStep] = useState(locState.step ?? 0);
   const [mode, setMode] = useState<Mode>(locState.mode ?? 'drill');
   const [filter, setFilter] = useState<Filter>((locState.manualIds?.length ?? 0) > 0 ? 'manual' : 'starred');
@@ -66,13 +70,20 @@ export const Palaestra = () => {
   const [selectedRegisters, setSelectedRegisters] = useState<string[]>([]);
   const [manualSelection, setManualSelection] = useState<Set<string>>(new Set(locState.manualIds ?? []));
   const [randomIds, setRandomIds] = useState<string[]>([]);
+  // Register picker lives in a sheet over the page so the filter list never shifts
+  const [regSheet, setRegSheet] = useState<'closed' | 'open' | 'closing'>('closed');
+  const closeRegSheet = () => {
+    if (regSheet !== 'open') return;
+    setRegSheet('closing');
+    window.setTimeout(() => setRegSheet('closed'), 200);
+  };
+  const REGISTERS = ['Academic', 'Literary', 'Formal', 'Informal', 'Idiomatic'];
 
   // Live pool counts for panel UI
   const filteredByMode = useMemo(() => {
     let r = [...logoi];
     if (mode === 'drill') {
-      const now = new Date();
-      const due = r.filter(l => new Date(l.nextReviewDate) <= now);
+      const due = r.filter(l => isDue(l));
       return due.length > 0 ? due : r;
     }
     if (filter === 'starred') return r.filter(l => l.starred);
@@ -156,13 +167,15 @@ export const Palaestra = () => {
     },
     {
       id: 'register', name: 'By Register',
-      sub: 'Academic · Literary · Formal…',
+      sub: selectedRegisters.length > 0
+        ? selectedRegisters.map(r => r.charAt(0).toUpperCase() + r.slice(1)).join(', ')
+        : 'Academic · Literary · Formal…',
       count: logoi.length,
       icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--gold-dim)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" /></svg>,
     },
     {
       id: 'random', name: 'Random',
-      sub: `Surprise selection · 15 logoi`,
+      sub: 'Surprise selection',
       count: logoi.length,
       icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--gold-dim)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="2" width="20" height="20" rx="4" /><circle cx="8" cy="8" r="1.2" fill="var(--gold-dim)" /><circle cx="16" cy="8" r="1.2" fill="var(--gold-dim)" /><circle cx="8" cy="16" r="1.2" fill="var(--gold-dim)" /><circle cx="16" cy="16" r="1.2" fill="var(--gold-dim)" /><circle cx="12" cy="12" r="1.2" fill="var(--gold-dim)" /></svg>,
     },
@@ -191,7 +204,7 @@ export const Palaestra = () => {
     },
     {
       id: 'write', name: 'Write a Sentence',
-      desc: 'Produce your own sentence — self-assess your usage',
+      desc: 'Produce your own sentence and self-assess your usage',
       icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z" /></svg>,
     },
   ];
@@ -213,7 +226,7 @@ export const Palaestra = () => {
         {/* ── SLIDER ── */}
         <div className="pal-slider" style={{ transform: `translateX(-${step * 25}%)` }}>
 
-          {/* PANEL 0 — Mode Select */}
+          {/* PANEL 0 - Mode Select */}
           <div className="pal-panel">
             <div className="pal-top">
               <div className="pal-step-title">
@@ -228,7 +241,7 @@ export const Palaestra = () => {
                 <div className="mc-name">Agon</div>
                 <div className="mc-desc">Your daily spaced repetition session. The algorithm decides what's due: new words, forgotten words, and everything in between.</div>
                 <div className="mc-badges">
-                  <span className="mc-badge">{logoi.filter(l => new Date(l.nextReviewDate) <= new Date()).length} due today</span>
+                  <span className="mc-badge">{logoi.filter(l => isDue(l)).length} due today</span>
                   <span className="mc-badge green">{logoi.length} total</span>
                 </div>
               </div>
@@ -247,11 +260,11 @@ export const Palaestra = () => {
 
             <button className="pal-enter-btn" onClick={p0Next} disabled={logoi.length === 0}
               style={logoi.length === 0 ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}>
-              {logoi.length === 0 ? 'Add logoi to begin' : mode === 'drill' ? 'Enter the Palaestra →' : 'Choose Your Logoi →'}
+              {logoi.length === 0 ? 'Add logoi to begin' : mode === 'drill' ? <>Enter the Palaestra <Arrow /></> : <>Choose Your Logoi <Arrow /></>}
             </button>
           </div>
 
-          {/* PANEL 1 — Askesis Filters */}
+          {/* PANEL 1 - Askesis Filters */}
           <div className="pal-panel">
             <div className="pal-top">
               <button className="pal-back" onClick={() => palGo(0)}><ChevronLeft /></button>
@@ -261,14 +274,14 @@ export const Palaestra = () => {
               </div>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="pal-filter-list">
               {filterOpts.map(f => {
                 const disabled = f.count === 0;
                 return (
                   <div
                     key={f.id}
                     className={`filter-row-item${filter === f.id ? ' sel' : ''}`}
-                    onClick={disabled ? undefined : () => setFilter(f.id)}
+                    onClick={disabled ? undefined : () => { setFilter(f.id); if (f.id === 'register') setRegSheet('open'); }}
                     style={disabled ? { opacity: 0.3, cursor: 'default', pointerEvents: 'none' } : undefined}
                   >
                     <div className="fri-icon">{f.icon}</div>
@@ -282,49 +295,10 @@ export const Palaestra = () => {
               })}
             </div>
 
-            {filter === 'register' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div className="section-label" style={{ marginBottom: 0 }}>Select registers</div>
-                <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
-                  {['Academic', 'Literary', 'Formal', 'Informal', 'Idiomatic'].map(r => {
-                    const active = selectedRegisters.includes(r.toLowerCase());
-                    return (
-                      <button
-                        key={r}
-                        className={`f-chip${active ? ' active' : ''}`}
-                        onClick={() => setSelectedRegisters(prev =>
-                          active ? prev.filter(x => x !== r.toLowerCase()) : [...prev, r.toLowerCase()]
-                        )}
-                      >
-                        {r}
-                      </button>
-                    );
-                  })}
-                </div>
-                {selectedRegisters.length > 0 && (
-                  <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
-                    {filteredByMode.length} logoi match
-                  </div>
-                )}
-              </div>
-            )}
-
-            {filter === 'random' && randomIds.length > 0 && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{randomIds.length} logoi selected</span>
-                <button
-                  className="f-chip active"
-                  onClick={() => setRandomIds(shuffle(logoi.map(l => l.id)).slice(0, 15))}
-                >
-                  Re-roll
-                </button>
-              </div>
-            )}
-
-            <button className="pal-enter-btn" onClick={() => palGo(2)}>Next →</button>
+            <button className="pal-enter-btn" onClick={() => palGo(2)}>Next <Arrow /></button>
           </div>
 
-          {/* PANEL 2 — Logos Type */}
+          {/* PANEL 2 - Logos Type */}
           <div className="pal-panel">
             <div className="pal-top">
               <button className="pal-back" onClick={() => palGo(1)}><ChevronLeft /></button>
@@ -358,13 +332,13 @@ export const Palaestra = () => {
               })}
             </div>
 
-            <button className="pal-enter-btn" onClick={() => palGo(3)}>Next →</button>
+            <button className="pal-enter-btn" onClick={() => palGo(3)}>Next <Arrow /></button>
           </div>
 
-          {/* PANEL 3 — Training Style */}
+          {/* PANEL 3 - Training Style */}
           <div className="pal-panel">
             <div className="pal-top">
-              <button className="pal-back" onClick={() => palGo(2)}><ChevronLeft /></button>
+              {!fromWord && <button className="pal-back" onClick={() => palGo(2)}><ChevronLeft /></button>}
               <div className="pal-step-title">
                 <div className="screen-title" style={{ fontSize: 26 }}>Training Style</div>
                 <div className="screen-sub">How will you wrestle?</div>
@@ -384,7 +358,7 @@ export const Palaestra = () => {
               ))}
             </div>
 
-            <button className="pal-enter-btn" onClick={() => void boutRef.current?.startBout()}>Enter the Palaestra →</button>
+            <button className="pal-enter-btn" onClick={() => void boutRef.current?.startBout()}>Enter the Palaestra <Arrow /></button>
           </div>
         </div>
 
@@ -400,6 +374,41 @@ export const Palaestra = () => {
           randomIds={randomIds}
           onExit={setStep}
         />
+
+        {/* ── REGISTER SHEET (over the page) ── */}
+        {regSheet !== 'closed' && (
+          <div
+            className={`reg-sheet-ov${regSheet === 'closing' ? ' closing' : ''}`}
+            onClick={e => { if (e.target === e.currentTarget) closeRegSheet(); }}
+          >
+            <div className="reg-sheet">
+              <div className="reg-grab" />
+              <div>
+                <div className="screen-title" style={{ fontSize: 24 }}>By Register</div>
+                <div className="screen-sub">
+                  {selectedRegisters.length > 0 ? `${filteredByMode.length} logoi match` : 'Pick one or more'}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {REGISTERS.map(r => {
+                  const active = selectedRegisters.includes(r.toLowerCase());
+                  return (
+                    <button
+                      key={r}
+                      className={`f-chip${active ? ' active' : ''}`}
+                      onClick={() => setSelectedRegisters(prev =>
+                        active ? prev.filter(x => x !== r.toLowerCase()) : [...prev, r.toLowerCase()]
+                      )}
+                    >
+                      {r}
+                    </button>
+                  );
+                })}
+              </div>
+              <button className="pal-enter-btn" onClick={closeRegSheet}>Done</button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

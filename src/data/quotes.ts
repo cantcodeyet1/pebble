@@ -117,7 +117,7 @@ export const quotes: Quote[] = [
     author: 'Friedrich Nietzsche',
   },
   {
-    text: 'The difference between the almost right word and the right word is really a large matter — it\'s the difference between the lightning bug and the lightning.',
+    text: 'The difference between the almost right word and the right word is really a large matter; it\'s the difference between the lightning bug and the lightning.',
     author: 'Mark Twain',
   },
   {
@@ -141,7 +141,7 @@ export const quotes: Quote[] = [
     author: 'Publilius Syrus',
   },
   {
-    text: 'One does not inhabit a country; one inhabits a language. That is our country, our fatherland — and no other.',
+    text: 'One does not inhabit a country; one inhabits a language. That is our country, our fatherland, and no other.',
     author: 'Emil Cioran',
   },
   {
@@ -177,7 +177,7 @@ export const quotes: Quote[] = [
     author: 'W. Somerset Maugham',
   },
   {
-    text: 'As a vessel is known by the sound, whether it be cracked or not — so men are proved by their words.',
+    text: 'As a vessel is known by the sound, whether it be cracked or not, so men are proved by their words.',
     author: 'Demosthenes',
   },
   {

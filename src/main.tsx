@@ -10,7 +10,7 @@ import { usePebbleStore } from "./store";
 import type { SlideData } from "./store";
 import type { ClassifyResult } from "./services/ai.service";
 
-// Render immediately — never block the UI on DB init
+// Render immediately - never block the UI on DB init
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />
@@ -22,7 +22,7 @@ getLogoi()
   .then((rows) => {
     if (rows.length > 0) usePebbleStore.getState().setLogoi(rows);
   })
-  .catch((err) => console.warn("[Pebble] DB load failed — using in-memory seed data:", err));
+  .catch((err) => console.warn("[Pebble] DB load failed - using in-memory seed data:", err));
 
 getActivityDates()
   .then((dates) => usePebbleStore.getState().setActivityDates(dates))
@@ -42,7 +42,7 @@ function classifyToSlide(r: ClassifyResult): SlideData {
     def: `"${r.definition}"`,
     ex: `"${r.sentence}"`,
     syns: r.synonyms ?? [],
-    btnLabel: isWord ? "Train this word →" : "Train this phrase →",
+    btnLabel: isWord ? "Train this word" : "Train this phrase",
   };
 }
 

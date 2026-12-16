@@ -35,7 +35,7 @@ function rowToLogos(r: Record<string, unknown>): Logos {
 
 export type AddLogosInput = {
   entry:           string;
-  tier:            string;   // capitalised or lowercase — normalised internally
+  tier:            string;   // capitalised or lowercase - normalised internally
   definition:      string;
   example:         string;
   source?:         string | null;
@@ -79,6 +79,17 @@ export async function addLogos(input: AddLogosInput): Promise<Logos> {
     mastery_level: 0, next_review_date: nextReview, date_added: now,
     starred: 0, synced: 0, updated_at: now,
   });
+}
+
+/** Look a word up in the database by its text (case-insensitive). */
+export async function findLogosByEntry(entry: string): Promise<Logos | null> {
+  const conn = getConn();
+  const result = await conn.query(
+    'SELECT * FROM logoi WHERE lower(entry) = lower(?) LIMIT 1',
+    [entry.trim()],
+  );
+  const row = result.values?.[0];
+  return row ? rowToLogos(row) : null;
 }
 
 export async function getLogoi(): Promise<Logos[]> {

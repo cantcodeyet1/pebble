@@ -1,6 +1,9 @@
 import Groq from 'groq-sdk'
 import { WotdEntry } from '../db/wotd'
 
+// Models love em dashes; swap any that slip through for a comma before parsing
+const parseAi = (text: string) => JSON.parse(text.replace(/\s*\u2014\s*/g, ', '));
+
 const groq = new Groq({
   apiKey: import.meta.env.VITE_GROQ_API_KEY,
   dangerouslyAllowBrowser: true
@@ -32,12 +35,12 @@ export async function classify (
         content:
           'Classify the user input and respond with a JSON object containing exactly these fields: ' +
           '"logos" (the input as given, in title case e.g. "Bite The Bullet", "Deeply Flawed", "Ephemeral"), ' +
-          '"tier" (one of: Word, Phrase — ' +
+          '"tier" (one of: Word, Phrase. ' +
           'Word is a single lexical item e.g. "ephemeral", "tenacious". ' +
-          'Phrase is any multi-word expression — this includes idioms whose meaning cannot be derived from parts e.g. "bite the bullet", "hit the ground running", AND collocations where words habitually co-occur e.g. "deeply flawed", "make a decision", "commit a crime". If the input has more than one word, it is always a Phrase.), ' +
-          '"pos" (part of speech — ' +
+          'Phrase is any multi-word expression, this includes idioms whose meaning cannot be derived from parts e.g. "bite the bullet", "hit the ground running", AND collocations where words habitually co-occur e.g. "deeply flawed", "make a decision", "commit a crime". If the input has more than one word, it is always a Phrase.), ' +
+          '"pos" (part of speech: ' +
           'if tier is Word: return the part of speech in title case e.g. Adjective, Noun, Verb, Adverb. ' +
-          'if tier is Phrase: return "Idiomatic Expression", "Verb Phrase", "Collocation" or "Noun Phrase" — never a structural breakdown), ' +
+          'if tier is Phrase: return "Idiomatic Expression", "Verb Phrase", "Collocation" or "Noun Phrase", never a structural breakdown), ' +
           '"phonetic" (if tier is Word: IPA pronunciation e.g. /ˈef.ɪ.mər.əl/. If tier is Phrase: return empty string), ' +
           '"register" (one of: Formal, Academic, Literary, Informal, Idiomatic), ' +
           '"definition" (a concise definition in sentence case), ' +
@@ -49,7 +52,7 @@ export async function classify (
               'Every output field must reflect that specific usage: ' +
               '"definition" must define only this sense, not a generic or alternative meaning; ' +
               '"synonyms" must be words or phrases that are interchangeable in this specific sense and register; ' +
-              '"sentence" must be a freshly composed example — never copy or paraphrase the context sentence — but must illustrate the same sense and register; ' +
+              '"sentence" must be a freshly composed example, never copy or paraphrase the context sentence, but must illustrate the same sense and register; ' +
               '"register" must match the tone of the context. '
             : '') +
           'Respond with valid JSON only. No markdown, no preamble.'
@@ -63,7 +66,7 @@ export async function classify (
     ],
     response_format: { type: 'json_object' }
   })
-  return JSON.parse(
+  return parseAi(
     response.choices[0].message.content || '{}'
   ) as ClassifyResult
 }
@@ -91,12 +94,12 @@ export async function generateSessionContent (
         content:
           'You generate vocabulary training question content. Respond with valid JSON only, no markdown. ' +
           'Required fields: ' +
-          '"usageCorrect" — one natural, correct sentence using the word in a fresh scenario (sentence case, must contain the word). ' +
-          '"usageWrongs" — array of exactly 3 sentences that misuse the word subtly (wrong register, wrong collocation, grammatically wrong placement); each must contain the word; sentence case. ' +
-          '"blankSentence" — a natural sentence using the entry correctly; replace the ENTIRE entry (all words if it is a multi-word phrase) as a single unit with the one literal token BLANK, positioned inside the sentence (never at the end). Use exactly one BLANK. E.g. for "ephemeral": "The BLANK beauty of the moment stayed with her." For "cut to the chase": "She always managed to BLANK in her presentations." ' +
+          '"usageCorrect": one natural, correct sentence using the word in a fresh scenario (sentence case, must contain the word). ' +
+          '"usageWrongs": array of exactly 3 sentences that misuse the word subtly (wrong register, wrong collocation, grammatically wrong placement); each must contain the word; sentence case. ' +
+          '"blankSentence": a natural sentence using the entry correctly; replace the ENTIRE entry (all words if it is a multi-word phrase) as a single unit with the one literal token BLANK, positioned inside the sentence (never at the end). Use exactly one BLANK. E.g. for "ephemeral": "The BLANK beauty of the moment stayed with her." For "cut to the chase": "She always managed to BLANK in her presentations." ' +
           (hasSynonyms
-            ? '"synonymCorrect" — the single best synonym or near-equivalent, title case. ' +
-              '"synonymWrongs" — array of exactly 3 plausible but incorrect synonyms (different meaning, connotation, or register), title case. Each element must be the word or short phrase only — no arrows, no explanations, no editorial notes, no extra punctuation, nothing after the word itself. '
+            ? '"synonymCorrect": the single best synonym or near-equivalent, title case. ' +
+              '"synonymWrongs": array of exactly 3 plausible but incorrect synonyms (different meaning, connotation, or register), title case. Each element must be the word or short phrase only, no arrows, no explanations, no editorial notes, no extra punctuation, nothing after the word itself. '
             : '') +
           'Respond with valid JSON only.'
       },
@@ -113,7 +116,7 @@ export async function generateSessionContent (
     ],
     response_format: { type: 'json_object' }
   })
-  return JSON.parse(
+  return parseAi(
     response.choices[0].message.content || '{}'
   ) as SessionContent
 }
@@ -142,7 +145,7 @@ export async function generateLOTD (
           'Each "word" and "phrase" must include:' +
           '"logos" (the entry in title case), ' +
           '"tier" ("Word" for single words, "Phrase" for multi-word expressions), ' +
-          '"pos" (part of speech — for words: Adjective/Noun/Verb/Adverb; for phrases: Idiomatic Expression/Verb Phrase/Collocation/Noun Phrase), ' +
+          '"pos" (part of speech: for words: Adjective/Noun/Verb/Adverb; for phrases: Idiomatic Expression/Verb Phrase/Collocation/Noun Phrase), ' +
           '"phonetic" (IPA for words e.g. /ˈef.ɪ.mər.əl/, empty string for phrases), ' +
           '"register" (one of: Formal, Academic, Literary, Informal, Idiomatic), ' +
           '"definition" (concise, sentence case), ' +
@@ -164,7 +167,7 @@ export async function generateLOTD (
     ],
     response_format: { type: 'json_object' }
   })
-  return JSON.parse(response.choices[0].message.content || '{}') as WotdResult
+  return parseAi(response.choices[0].message.content || '{}') as WotdResult
 }
 
 export type EvalResult = { correct: boolean; feedback: string }
@@ -184,7 +187,7 @@ export async function evaluateSentence (
           'You are evaluating whether a learner has used a vocabulary word correctly in a sentence. ' +
           'Respond with a JSON object: { "correct": boolean, "feedback": string }. ' +
           '"correct" is true if the word is used naturally and its meaning matches the definition given. ' +
-          '"feedback" is 1–2 sentences of specific, constructive feedback — if correct, briefly affirm why; if incorrect, explain what went wrong and how to improve. ' +
+          '"feedback" is 1–2 sentences of specific, constructive feedback: if correct, briefly affirm why; if incorrect, explain what went wrong and how to improve. ' +
           'Respond with valid JSON only. No markdown, no preamble.'
       },
       {
@@ -194,7 +197,7 @@ export async function evaluateSentence (
     ],
     response_format: { type: 'json_object' }
   })
-  return JSON.parse(response.choices[0].message.content || '{}') as EvalResult
+  return parseAi(response.choices[0].message.content || '{}') as EvalResult
 }
 
 export type ChallengeResult = {
@@ -221,7 +224,7 @@ export async function challengeGrading (
           'Accept passive voice as correct. Accept informal or creative constructions if meaning is clearly demonstrated. ' +
           'Only reject if the word is genuinely misused in a way that reveals misunderstanding of its meaning. ' +
           'Do not penalise for style or elegance. ' +
-          'Respond in JSON with exactly these fields: accepted (boolean), verdict (single sentence explaining final decision — if accepted acknowledge what the user got right, if rejected explain precisely why), learning (if accepted: what this challenge taught about valid usage, if rejected: what correct usage looks like). ' +
+          'Respond in JSON with exactly these fields: accepted (boolean), verdict (single sentence explaining final decision: if accepted acknowledge what the user got right, if rejected explain precisely why), learning (if accepted: what this challenge taught about valid usage, if rejected: what correct usage looks like). ' +
           'No markdown no preamble.'
       },
       {
@@ -231,7 +234,7 @@ export async function challengeGrading (
     ],
     response_format: { type: 'json_object' }
   })
-  return JSON.parse(
+  return parseAi(
     response.choices[0].message.content || '{}'
   ) as ChallengeResult
 }

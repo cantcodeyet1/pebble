@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef, forwardRef, useImperativeHandle } f
 import { usePebbleStore, Logos } from "../store";
 import { updateLogos } from "../db/logoi";
 import { recordActivityDb } from "../db/activity";
-import { addDays } from "date-fns";
+import { isDue, scheduleWord } from "../lib/srs";
+import { localDateStr } from "../lib/dates";
 import {
   evaluateSentence,
   generateSessionContent,
@@ -10,6 +11,7 @@ import {
   challengeGrading,
   ChallengeResult,
 } from "../services/ai.service";
+import { Arrow } from "../components/Arrow";
 
 export type Mode = "drill" | "askesis";
 export type Filter = "starred" | "weak" | "mild" | "strong" | "new" | "register" | "manual" | "random";
@@ -107,7 +109,7 @@ function buildQuestion(logos: Logos, qType: QuestionType, all: Logos[], content?
     } else {
       correct = logos.synonyms?.[0] ?? logos.text;
       wrongs = pool.slice(0, 3).map((d) => d.synonyms?.[0] ?? d.text);
-      while (wrongs.length < 3) wrongs.push(pool[wrongs.length % Math.max(pool.length, 1)]?.text ?? "—");
+      while (wrongs.length < 3) wrongs.push(pool[wrongs.length % Math.max(pool.length, 1)]?.text ?? "...");
     }
     const opts = shuffle([correct, ...wrongs.slice(0, 3)]);
     return {
@@ -128,7 +130,7 @@ function buildQuestion(logos: Logos, qType: QuestionType, all: Logos[], content?
     const source = logos.exampleSentence;
     const blanked = source.replace(regex, "______");
     const wrongs = pool.slice(0, 3).map((d) => d.text);
-    while (wrongs.length < 3) wrongs.push(pool[wrongs.length % Math.max(pool.length, 1)]?.text ?? "—");
+    while (wrongs.length < 3) wrongs.push(pool[wrongs.length % Math.max(pool.length, 1)]?.text ?? "...");
     const opts = shuffle([logos.text, ...wrongs.slice(0, 3)]);
     return { qType, logos, prompt: blanked, options: opts, correctIndex: opts.indexOf(logos.text), feedback };
   }
@@ -171,6 +173,70 @@ const qTypeLabel: Record<QuestionType, string> = {
 };
 
 // ── icons ─────────────────────────────────────────────────────────────────────
+
+const QTypeIcon = ({ type, size = 14 }: { type: QuestionType; size?: number }) => {
+  const p = {
+    width: size,
+    height: size,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.9,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+  };
+  if (type === "blank")
+    return (
+      <svg {...p}>
+        <path d="M5 5h14M12 5v11" />
+        <path d="M6 20h12" />
+      </svg>
+    );
+  if (type === "synonym")
+    return (
+      <svg {...p}>
+        <path d="M10 13a5 5 0 007.07 0l3-3a5 5 0 00-7.07-7.07l-1 1" />
+        <path d="M14 11a5 5 0 00-7.07 0l-3 3a5 5 0 007.07 7.07l1-1" />
+      </svg>
+    );
+  if (type === "usage")
+    return (
+      <svg {...p}>
+        <polyline points="9 11 12 14 22 4" />
+        <path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11" />
+      </svg>
+    );
+  return (
+    <svg {...p}>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4L16.5 3.5z" />
+    </svg>
+  );
+};
+
+const OptIcon = ({ kind }: { kind: "correct" | "wrong" }) => (
+  <svg
+    className="opt-ic"
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    {kind === "correct" ? (
+      <polyline points="20 6 9 17 4 12" />
+    ) : (
+      <>
+        <line x1="18" y1="6" x2="6" y2="18" />
+        <line x1="6" y1="6" x2="18" y2="18" />
+      </>
+    )}
+  </svg>
+);
 
 const ChevronLeft = () => (
   <svg
@@ -265,7 +331,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
   randomIds,
   onExit,
 }, ref) => {
-  const { logoi, setBoutOpen, boutOpen, updateMastery, recordActivity } = usePebbleStore();
+  const { logoi, setBoutOpen, boutOpen, setSchedule, recordActivity } = usePebbleStore();
 
   // Bout state
   const [boutQuestions, setBoutQuestions] = useState<BoutQuestion[]>([]);
@@ -284,6 +350,12 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
   const [challenging, setChallenging] = useState(false);
   const [challengeResult, setChallengeResult] = useState<ChallengeResult | null>(null);
 
+  // Per-session scheduling: each word is scheduled once from where it started, not once per answer
+  const sessionWords = useRef(
+    new Map<string, { start: { level: number; nextReviewDate: Date; wasDue: boolean }; misses: number }>(),
+  );
+  const activityLogged = useRef(false);
+
   const currentQ = boutQuestions[qIndex] ?? null;
   const totalQ = boutQuestions.length;
 
@@ -292,8 +364,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
   const startBout = async () => {
     let pool = [...logoi];
     if (mode === "drill") {
-      const now = new Date();
-      const due = pool.filter((l) => new Date(l.nextReviewDate) <= now);
+      const due = pool.filter((l) => isDue(l));
       pool = due.length > 0 ? due : pool;
     } else {
       if (filter === "starred") pool = pool.filter((l) => l.starred);
@@ -313,11 +384,10 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
     // Cap at 20 logoi, prioritising due-today then weakest mastery
     const SESSION_CAP = 20;
     if (pool.length > SESSION_CAP) {
-      const now = new Date();
       pool = [...pool]
         .sort((a, b) => {
-          const aDue = new Date(a.nextReviewDate) <= now;
-          const bDue = new Date(b.nextReviewDate) <= now;
+          const aDue = isDue(a);
+          const bDue = isDue(b);
           if (aDue !== bDue) return aDue ? -1 : 1;
           if (a.masteryLevel !== b.masteryLevel) return a.masteryLevel - b.masteryLevel;
           return Math.random() - 0.5;
@@ -362,6 +432,8 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
       );
     }
     setBoutQuestions(questions);
+    sessionWords.current = new Map();
+    activityLogged.current = false;
     setSessionResults([]);
     setBoutDone(false);
     setBoutStarred(new Set());
@@ -376,16 +448,39 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
 
   useImperativeHandle(ref, () => ({ startBout }));
 
+  // Work out this word's schedule from where it started this session, and save it (absolute values, so it is safe to repeat)
+  const settleWord = (logos: Logos) => {
+    const rec = sessionWords.current.get(logos.id);
+    if (!rec) return;
+    const schedule = scheduleWord(rec.start, rec.misses);
+    setSchedule(logos.id, schedule);
+    updateLogos(logos.id, {
+      mastery_level: schedule.level,
+      next_review_date: schedule.nextReviewDate.toISOString(),
+      last_drilled_at: schedule.lastDrilledAt.toISOString(),
+    }).catch(() => { });
+  };
+
   const recordResult = (logos: Logos, correct: boolean) => {
     setSessionResults((prev) => [...prev, { logos, correct }]);
-    const newLevel = correct ? Math.min(logos.masteryLevel + 1, 5) : Math.max(logos.masteryLevel - 1, 0);
-    const nextReview = addDays(new Date(), Math.pow(2, newLevel)).toISOString();
-    updateMastery(logos.id, correct);
-    updateLogos(logos.id, {
-      mastery_level: newLevel,
-      next_review_date: nextReview,
-      last_drilled_at: new Date().toISOString(),
-    }).catch(() => { });
+
+    // Any answered question counts towards today's streak, in any mode
+    if (!activityLogged.current) {
+      activityLogged.current = true;
+      recordActivity();
+      recordActivityDb(localDateStr()).catch(() => { });
+    }
+
+    let rec = sessionWords.current.get(logos.id);
+    if (!rec) {
+      rec = {
+        start: { level: logos.masteryLevel, nextReviewDate: logos.nextReviewDate, wasDue: isDue(logos) },
+        misses: 0,
+      };
+      sessionWords.current.set(logos.id, rec);
+    }
+    if (!correct) rec.misses += 1;
+    settleWord(logos);
   };
 
   const pickAnswer = (idx: number) => {
@@ -417,11 +512,6 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
       setChallengeInput("");
     } else {
       setBoutDone(true);
-      if (mode === "drill") {
-        recordActivity();
-        const today = new Date().toISOString().slice(0, 10);
-        recordActivityDb(today).catch(() => { });
-      }
     }
   };
 
@@ -464,20 +554,15 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
           const actualIdx = prev.length - 1 - lastIdx;
           return prev.map((r, i) => (i === actualIdx ? { ...r, correct: true } : r));
         });
-        // Undo the incorrect penalty then apply correct: two updateMastery(true) calls
-        // bring store from (original-1) → original → original+1
-        updateMastery(currentQ.logos.id, true);
-        updateMastery(currentQ.logos.id, true);
-        const newLevel = Math.min(currentQ.logos.masteryLevel + 1, 5);
-        const nextReview = addDays(new Date(), Math.pow(2, newLevel)).toISOString();
-        updateLogos(currentQ.logos.id, {
-          mastery_level: newLevel,
-          next_review_date: nextReview,
-          last_drilled_at: new Date().toISOString(),
-        }).catch(() => { });
+        // The miss was overturned: take it back and re-schedule the word
+        const rec = sessionWords.current.get(currentQ.logos.id);
+        if (rec && rec.misses > 0) {
+          rec.misses -= 1;
+          settleWord(currentQ.logos);
+        }
       }
     } catch {
-      // silent — leave feedback bar as-is
+      // silent - leave feedback bar as-is
     } finally {
       setChallenging(false);
     }
@@ -512,6 +597,8 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
   const correctCount = sessionResults.filter((r) => r.correct).length;
   const pct = sessionResults.length > 0 ? Math.round((correctCount / sessionResults.length) * 100) : 0;
   const missed = sessionResults.filter((r) => !r.correct);
+  // Each word once in "Needs Review", even if it was missed several times
+  const missedWords = missed.filter((r, i) => missed.findIndex((m) => m.logos.id === r.logos.id) === i);
   const optLabels = ["A", "B", "C", "D"];
 
   // ── render ────────────────────────────────────────────────────────────────
@@ -565,7 +652,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
 
       {/*{/* ── THE BOUT ── */}
       {boutOpen && (
-        <div className="bout-wrap">
+        <div className={`bout-wrap${!boutDone && answered !== null ? " fb-open" : ""}`}>
           {boutDone ? (
             /* ── END SCREEN ── */
             <div
@@ -641,7 +728,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
                     Needs Review
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    {missed.map((r) => (
+                    {missedWords.map((r) => (
                       <div
                         key={r.logos.id}
                         style={{
@@ -684,7 +771,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
               {/* Actions */}
               <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8, paddingTop: 8 }}>
                 <button className="pal-enter-btn" onClick={() => void startBout()}>
-                  Train Again →
+                  Train Again <Arrow />
                 </button>
                 <button
                   style={{
@@ -733,17 +820,23 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
               <div className="bout-prog-wrap">
                 <div className="prog-meta">
                   <span>
-                    {qIndex + 1} of {totalQ} logoi
+                    {qIndex + 1} of {totalQ}
                   </span>
-                  <span style={{ color: "var(--gold)" }}>{qTypeLabel[currentQ.qType]}</span>
                 </div>
-                <div className="prog-bg">
-                  <div className="prog-fill" style={{ width: `${((qIndex + 1) / totalQ) * 100}%` }} />
+                <div className="prog-steps">
+                  {Array.from({ length: totalQ }).map((_, i) => (
+                    <div key={i} className={`prog-step${i < qIndex ? " done" : i === qIndex ? " now" : ""}`} />
+                  ))}
                 </div>
               </div>
 
-              <div className="q-card">
-                <div className="q-type">{qTypeLabel[currentQ.qType]}</div>
+              <div className={`q-card qt-${currentQ.qType}`} key={qIndex}>
+                <div className="q-type">
+                  <span className="q-type-ic">
+                    <QTypeIcon type={currentQ.qType} size={14} />
+                  </span>
+                  {qTypeLabel[currentQ.qType]}
+                </div>
                 {currentQ.qType !== "blank" && (
                   <>
                     <div className="q-word">{currentQ.logos.text}</div>
@@ -772,26 +865,17 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
               </div>
 
               {currentQ.qType === "write" ? (
-                <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "0 20px", marginTop: -8 }}>
+                <div className="write-wrap">
                   <textarea
-                    style={{
-                      background: "rgba(255,255,255,.05)",
-                      border: "1px solid rgba(255,255,255,.1)",
-                      borderRadius: 10,
-                      padding: "14px",
-                      fontSize: 13,
-                      color: "var(--text)",
-                      fontFamily: "'DM Sans', sans-serif",
-                      minHeight: 120,
-                      resize: "none",
-                      outline: "none",
-                      lineHeight: 1.6,
-                    }}
+                    className="write-input"
                     placeholder="Write your sentence here…"
                     value={writeInput}
                     onChange={(e) => setWriteInput(e.target.value)}
                     disabled={answered !== null}
                   />
+                  <div className="write-meta">
+                    <span>{writeInput.trim() ? writeInput.trim().split(/\s+/).length : 0} words</span>
+                  </div>
                   {answered === null && (
                     <button
                       disabled={!writeInput.trim() || evaluating}
@@ -812,20 +896,9 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
                           setEvaluating(false);
                         }
                       }}
-                      style={{
-                        background: "var(--gold)",
-                        color: "#000",
-                        border: "none",
-                        borderRadius: 10,
-                        padding: "11px",
-                        fontSize: 13,
-                        fontWeight: 600,
-                        cursor: "pointer",
-                        fontFamily: "'DM Sans', sans-serif",
-                        opacity: !writeInput.trim() || evaluating ? 0.5 : 1,
-                      }}
+                      className="bout-continue"
                     >
-                      {evaluating ? "Evaluating…" : "Submit →"}
+                      {evaluating ? "Evaluating…" : <>Submit <Arrow size={15} /></>}
                     </button>
                   )}
                   {answered !== null && (
@@ -833,9 +906,9 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
                       className="feedback-bar"
                       style={
                         challengeResult?.accepted
-                          ? { background: "rgba(26,107,26,.4)", borderColor: "rgba(74,222,128,.25)" }
+                          ? { background: "rgba(18,38,26,.96)", borderColor: "rgba(74,222,128,.25)" }
                           : answered === -1 && !challengeResult
-                            ? { background: "rgba(107,26,26,.4)", borderColor: "rgba(248,113,113,.25)" }
+                            ? { background: "rgba(46,18,18,.96)", borderColor: "rgba(248,113,113,.25)" }
                             : {}
                       }
                     >
@@ -929,6 +1002,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
                             <button
                               onClick={() => setChallengeOpen(true)}
                               style={{
+                                display: "inline-flex", alignItems: "center", gap: 5,
                                 background: "none",
                                 border: "none",
                                 color: "rgba(248,113,113,.75)",
@@ -940,34 +1014,20 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
                                 textAlign: "left",
                               }}
                             >
-                              Challenge this →
+                              Challenge this <Arrow size={13} />
                             </button>
                           )}
                         </>
                       )}
-                      <button
-                        style={{
-                          marginTop: 8,
-                          background: "var(--gold)",
-                          color: "#000",
-                          border: "none",
-                          borderRadius: 10,
-                          padding: "9px 18px",
-                          fontSize: 13,
-                          fontWeight: 600,
-                          cursor: "pointer",
-                          fontFamily: "'DM Sans', sans-serif",
-                        }}
-                        onClick={nextQ}
-                      >
-                        {qIndex < totalQ - 1 ? "Continue →" : "Finish Session"}
+                      <button className="bout-continue" onClick={nextQ}>
+                        {qIndex < totalQ - 1 ? <>Continue <Arrow size={15} /></> : "Finish Session"}
                       </button>
                     </div>
                   )}
                 </div>
               ) : (
                 <>
-                  <div className="ans-opts">
+                  <div className={`ans-opts qo-${currentQ.qType}`} key={qIndex}>
                     {currentQ.options.map((opt, i) => {
                       let cls = "";
                       if (answered !== null) {
@@ -982,7 +1042,9 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
                           disabled={answered !== null}
                         >
                           <div className="opt-l">{optLabels[i]}</div>
-                          {opt}
+                          <span className="opt-text">{opt}</span>
+                          {cls === "correct" && <OptIcon kind="correct" />}
+                          {cls === "wrong" && <OptIcon kind="wrong" />}
                         </button>
                       );
                     })}
@@ -993,7 +1055,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
                       className="feedback-bar"
                       style={
                         answered !== currentQ.correctIndex
-                          ? { background: "rgba(107,26,26,.4)", borderColor: "rgba(248,113,113,.25)" }
+                          ? { background: "rgba(46,18,18,.96)", borderColor: "rgba(248,113,113,.25)" }
                           : {}
                       }
                     >
@@ -1011,7 +1073,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
                           >
                             <polyline points="20 6 9 17 4 12" />
                           </svg>
-                          Correct — {currentQ.logos.text}
+                          Correct: {currentQ.logos.text}
                         </div>
                       ) : (
                         <div
@@ -1031,26 +1093,12 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
                             <line x1="18" y1="6" x2="6" y2="18" />
                             <line x1="6" y1="6" x2="18" y2="18" />
                           </svg>
-                          Incorrect — "{currentQ.options[currentQ.correctIndex]}" was correct
+                          Incorrect. "{currentQ.options[currentQ.correctIndex]}" was correct
                         </div>
                       )}
                       <div className="fb-note">{currentQ.feedback}</div>
-                      <button
-                        style={{
-                          marginTop: 6,
-                          background: "var(--gold)",
-                          color: "#000",
-                          border: "none",
-                          borderRadius: 10,
-                          padding: "9px 18px",
-                          fontSize: 13,
-                          fontWeight: 600,
-                          cursor: "pointer",
-                          fontFamily: "'DM Sans', sans-serif",
-                        }}
-                        onClick={nextQ}
-                      >
-                        {qIndex < totalQ - 1 ? "Continue →" : "Finish Session"}
+                      <button className="bout-continue" onClick={nextQ}>
+                        {qIndex < totalQ - 1 ? <>Continue <Arrow size={15} /></> : "Finish Session"}
                       </button>
                     </div>
                   )}

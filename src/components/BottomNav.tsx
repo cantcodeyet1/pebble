@@ -27,7 +27,7 @@ export const BottomNav = () => {
         <div className="ti-l">Palaestra</div>
       </NavLink>
 
-      {/* FAB — Add */}
+      {/* FAB - Add */}
       <button className="tab-fab" onClick={() => setAddOpen(true)}>
         <div className="fab-c">+</div>
         <div className="fab-l">Add</div>

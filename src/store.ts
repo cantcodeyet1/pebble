@@ -2,30 +2,9 @@ import { create } from 'zustand'
 import { addDays } from 'date-fns'
 import { getTodayLOTD } from './db/wotd'
 
-function toDateStr (d: Date): string {
-  return d.toISOString().slice(0, 10)
-}
-
-function computeStreak (dates: string[]): number {
-  if (dates.length === 0) return 0
-  const unique = [...new Set(dates)].sort().reverse()
-  const today = toDateStr(new Date())
-  const yesterday = toDateStr(new Date(Date.now() - 86_400_000))
-  if (unique[0] !== today && unique[0] !== yesterday) return 0
-  let streak = 0
-  let expected = unique[0]
-  for (const date of unique) {
-    if (date === expected) {
-      streak++
-      const d = new Date(expected + 'T12:00:00Z')
-      d.setUTCDate(d.getUTCDate() - 1)
-      expected = toDateStr(d)
-    } else {
-      break
-    }
-  }
-  return streak
-}
+import { localDateStr } from './lib/dates'
+import { computeStreak } from './lib/streak'
+import type { Schedule } from './lib/srs'
 
 export type Tier = 'Word' | 'Phrase'
 
@@ -95,7 +74,7 @@ interface PebbleStore {
   ) => void
   appendLogos: (logos: Logos) => void
   removeLogos: (id: string) => void
-  updateMastery: (id: string, success: boolean) => void
+  setSchedule: (id: string, schedule: Schedule) => void
 }
 
 export const usePebbleStore = create<PebbleStore>(set => ({
@@ -115,23 +94,13 @@ export const usePebbleStore = create<PebbleStore>(set => ({
     set({ activityDates: dates, streak: computeStreak(dates) }),
   recordActivity: () =>
     set(state => {
-      const today = toDateStr(new Date())
+      const today = localDateStr()
       if (state.activityDates.includes(today)) return state
       const newDates = [...state.activityDates, today]
       return { activityDates: newDates, streak: computeStreak(newDates) }
     }),
-  appendLogos: logos =>
-    set(state => {
-      const today = toDateStr(new Date())
-      const newDates = state.activityDates.includes(today)
-        ? state.activityDates
-        : [...state.activityDates, today]
-      return {
-        logoi: [logos, ...state.logoi],
-        activityDates: newDates,
-        streak: computeStreak(newDates)
-      }
-    }),
+  // Adding a word is not training, so it doesn't touch the streak
+  appendLogos: logos => set(state => ({ logoi: [logos, ...state.logoi] })),
   removeLogos: id =>
     set(state => ({ logoi: state.logoi.filter(l => l.id !== id) })),
   addLogos: newLogos =>
@@ -147,20 +116,17 @@ export const usePebbleStore = create<PebbleStore>(set => ({
         }
       ]
     })),
-  updateMastery: (id, success) =>
+  setSchedule: (id, schedule) =>
     set(state => ({
-      logoi: state.logoi.map(l => {
-        if (l.id === id) {
-          const newLevel = success
-            ? Math.min(l.masteryLevel + 1, 5)
-            : Math.max(l.masteryLevel - 1, 0)
-          return {
-            ...l,
-            masteryLevel: newLevel,
-            nextReviewDate: addDays(new Date(), Math.pow(2, newLevel)) //leitner
-          }
-        }
-        return l
-      })
+      logoi: state.logoi.map(l =>
+        l.id === id
+          ? {
+              ...l,
+              masteryLevel: schedule.level,
+              nextReviewDate: schedule.nextReviewDate,
+              lastDrilledAt: schedule.lastDrilledAt
+            }
+          : l
+      )
     }))
 }))

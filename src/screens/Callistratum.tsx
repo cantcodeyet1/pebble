@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { updateLogos, deleteLogos, enrichLogos } from '../db/logoi';
 import { classify, ClassifyResult } from '../services/ai.service';
 import LogoiAudio from '../components/LogoiAudio';
+import { Arrow, Chevron } from "../components/Arrow";
 
 function toSentenceCase(str: string): string {
   if (!str) return str;
@@ -38,6 +39,16 @@ export const Callistratum = () => {
   const [search, setSearch] = useState('');
   const [selectedTier, setSelectedTier] = useState<Tier | 'All'>('All');
   const [selectedLogos, setSelectedLogos] = useState<Logos | null>(null);
+  const [detailClosing, setDetailClosing] = useState(false);
+  // Play the exit animation, then unmount
+  const closeDetail = () => {
+    if (detailClosing) return;
+    setDetailClosing(true);
+    window.setTimeout(() => {
+      setSelectedLogos(null);
+      setDetailClosing(false);
+    }, 220);
+  };
 
   const [starred, setStarred]           = useState<Set<string>>(new Set());
   const [confirmLogos, setConfirmLogos] = useState<Logos | null>(null);
@@ -158,7 +169,7 @@ export const Callistratum = () => {
 
   return (
     <>
-      {/* Gold pulse keyframe — injected once */}
+      {/* Gold pulse keyframe - injected once */}
       <style>{`
         @keyframes goldPulse {
           0%, 100% { border-color: rgba(212,160,23,.3); box-shadow: none; }
@@ -213,9 +224,9 @@ export const Callistratum = () => {
               {logoi.length === 0 ? (
                 <>
                   <div style={{ fontSize: 12, color: 'var(--text-dim)', fontStyle: 'italic', lineHeight: 1.7, borderLeft: '2px solid rgba(212,160,23,0.25)', paddingLeft: 12, textAlign: 'left' }}>
-                    "As a vessel is known by the sound, whether it be cracked or not — so men are proved by their words."
+                    "As a vessel is known by the sound, whether it be cracked or not, so men are proved by their words."
                   </div>
-                  <div style={{ fontSize: 10, letterSpacing: '0.16em', color: 'var(--gold-dim)', textTransform: 'uppercase' }}>— Demosthenes</div>
+                  <div style={{ fontSize: 10, letterSpacing: '0.16em', color: 'var(--gold-dim)', textTransform: 'uppercase' }}>Demosthenes</div>
                   <div style={{ fontSize: 11, letterSpacing: '0.12em', color: 'var(--text-dim)', textTransform: 'uppercase', marginTop: 4 }}>
                     Tap <span style={{ color: 'var(--gold)', fontWeight: 600 }}>+</span> to inscribe your first logos
                   </div>
@@ -333,7 +344,7 @@ export const Callistratum = () => {
                   className={`star-btn${starred.has(logos.id) ? ' starred' : ''}`}
                   onClick={e => toggleStar(e, logos.id)}
                 >★</button>
-                <div className="chevron">›</div>
+                <div className="chevron"><Chevron /></div>
               </div>
             </div>
           );
@@ -378,9 +389,9 @@ export const Callistratum = () => {
 
       {/* Detail modal */}
       {selectedLogos && (
-        <div className="det-ov" onClick={e => { if (e.target === e.currentTarget) setSelectedLogos(null); }}>
+        <div className={`det-ov${detailClosing ? ' closing' : ''}`} onClick={e => { if (e.target === e.currentTarget) closeDetail(); }}>
           <div className="det-card">
-            <button className="dc-x" onClick={() => setSelectedLogos(null)}>✕</button>
+            <button className="dc-x" onClick={closeDetail}>✕</button>
             <div className="dc-top">Logos Detail</div>
             <div className="dc-word" style={{display: 'flex', alignItems: 'center', gap: 10}}>{toSentenceCase(selectedLogos.text)} <LogoiAudio logos={selectedLogos.text}/></div>
 
@@ -498,7 +509,7 @@ export const Callistratum = () => {
                 navigate('/palaestra', { state: { mode: 'askesis', step: 3, manualIds: [id] } });
               }}
             >
-              Train this Logos →
+              Train this Logos <Arrow />
             </button>
           </div>
         </div>

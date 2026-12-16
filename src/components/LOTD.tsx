@@ -1,8 +1,9 @@
 import React, { useState, useRef, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { usePebbleStore } from "../store";
-import { addLogos as dbAddLogos } from "../db/logoi";
-import type { SlideData } from "../store";
+import { Arrow } from "./Arrow";
+import { addLogos as dbAddLogos, findLogosByEntry } from "../db/logoi";
+import type { SlideData, Logos } from "../store";
 import LogoiAudio from "./LogoiAudio";
 
 const FALLBACK_SLIDES: SlideData[] = [
@@ -16,7 +17,7 @@ const FALLBACK_SLIDES: SlideData[] = [
     def: '"Lasting for a very short time; transitory."',
     ex: '"The beauty of the sunset was ephemeral, fading into darkness within minutes."',
     syns: ["Transient", "Fleeting", "Momentary"],
-    btnLabel: "Train this word →",
+    btnLabel: "Train this word",
   },
   {
     tier: "Phrase",
@@ -28,7 +29,7 @@ const FALLBACK_SLIDES: SlideData[] = [
     def: '"To endure a painful or difficult situation that is unavoidable."',
     ex: '"I had to bite the bullet and rewrite the entire proposal from scratch."',
     syns: ["Endure", "Soldier on", "Grin and bear it"],
-    btnLabel: "Train this phrase →",
+    btnLabel: "Train this phrase",
   },
 ];
 
@@ -41,10 +42,28 @@ export const LOTD = () => {
   const goSlide = (i: number) => setSlide(Math.max(0, Math.min(slides.length - 1, i)));
   const isSaved = (i: number) => logoi.some((l) => l.text.toLowerCase() === slides[i].word.toLowerCase());
 
-  const saveSlide = async (i: number) => {
-    if (isSaved(i)) return logoi.find((l) => l.text.toLowerCase() === slides[i].word.toLowerCase()) ?? null;
+  // Words currently being saved, so a double-tap can't save twice
+  const saving = useRef<Map<string, Promise<Logos | null>>>(new Map());
+
+  const saveSlide = (i: number): Promise<Logos | null> => {
+    const key = slides[i].word.trim().toLowerCase();
+    const inFlight = saving.current.get(key);
+    if (inFlight) return inFlight;
+    const p = doSaveSlide(i).finally(() => saving.current.delete(key));
+    saving.current.set(key, p);
+    return p;
+  };
+
+  const doSaveSlide = async (i: number): Promise<Logos | null> => {
     const s = slides[i];
+    const existingInStore = usePebbleStore
+      .getState()
+      .logoi.find((l) => l.text.trim().toLowerCase() === s.word.trim().toLowerCase());
+    if (existingInStore) return existingInStore;
     try {
+      // The store fills from the database after startup, so check the database too
+      const existingInDb = await findLogosByEntry(s.word);
+      if (existingInDb) return existingInDb;
       const result = await dbAddLogos({
         entry: s.word,
         tier: s.tier.toLowerCase(),
@@ -54,6 +73,7 @@ export const LOTD = () => {
         phonetic: s.ipa,
         pos: s.pos,
         synonyms: s.syns,
+        enriched: true, // the Word of the Day already has its full details
       });
       appendLogos(result);
       return result;
@@ -196,6 +216,7 @@ export const LOTD = () => {
                       }}
                     >
                       {s.btnLabel}
+                      <Arrow />
                     </button>
                   </>
                 )}
