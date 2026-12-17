@@ -125,18 +125,29 @@ export type WotdResult = { entries: WotdEntry[] }
 
 //export type WotdResult = { word: ClassifyResult; phrase: ClassifyResult }
 
+const WOTD_THEMES = [
+  'emotion and character', 'law and politics', 'nature and weather', 'science and thought',
+  'art and literature', 'business and money', 'travel and place', 'food and the home',
+  'war and conflict', 'time and memory', 'speech and argument', 'health and the body',
+  'work and effort', 'society and manners', 'mystery and doubt'
+]
+
 export async function generateLOTD (
-  existingEntries: String[]
+  existingEntries: string[],
+  count = 7
 ): Promise<WotdResult> {
+  // A few random themes per request keeps the picks from settling on the same familiar words
+  const themes = [...WOTD_THEMES].sort(() => Math.random() - 0.5).slice(0, 4).join(', ')
   const response = await groq.chat.completions.create({
     model: GROQ_MODEL,
     reasoning_effort: 'low',
+    temperature: 1,
     messages: [
       {
         role: 'system',
         content:
           'You generate daily vocabulary words and phrases for a learner of sophisticated English. ' +
-          'Return a JSON object with a key "entries" containing an array of exactly 7 items' +
+          `Return a JSON object with a key "entries" containing an array of exactly ${count} items. ` +
           'Each item must contain BOTH a "word" object AND a "phrase" object. ' +
           'Do NOT return items that contain only one or the other. ' +
           'Do NOT leave either empty. ' +
@@ -153,15 +164,16 @@ export async function generateLOTD (
           '"sentence" (a natural example sentence in sentence case). ' +
           '"word" must be a single uncommon but genuinely useful English word. ' +
           '"phrase" must be a multi-word idiom, collocation, or expression. ' +
+          'Every entry must be different from all the others: no repeated words, no repeated phrases. ' +
+          'Avoid the first examples that come to mind and the overused ones (for example ephemeral, serendipity, ubiquitous, "bite the bullet", "break the ice"); prefer a fresher choice. ' +
+          `Draw inspiration from these themes: ${themes}. ` +
           'Do NOT use any entry from the exclusion list. ' +
           'Respond with valid JSON only, no markdown.'
       },
       {
         role: 'user',
         content: existingEntries.length
-          ? `Exclusion list (already in library): ${existingEntries
-              .slice(0, 60)
-              .join(', ')}`
+          ? `Exclusion list (already used): ${existingEntries.slice(0, 250).join(', ')}`
           : "Generate today's word and phrase."
       }
     ],

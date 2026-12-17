@@ -23,6 +23,7 @@ export type Schedule = {
 /**
  * Work out a word's schedule ONCE per session (not once per answer):
  *  - any miss: drop a level and bring the review forward;
+ *  - peeked (saw the meaning first): no credit, so no promotion; a due word comes back tomorrow to prove itself;
  *  - all correct AND the word was due: move up a level;
  *  - all correct but practised early: no promotion, the schedule stays as it was.
  * Practising a word five times in a row therefore can't ratchet it up to mastered.
@@ -31,10 +32,18 @@ export function scheduleWord(
   start: { level: number; nextReviewDate: Date; wasDue: boolean },
   misses: number,
   now: Date = new Date(),
+  peeked = false,
 ): Schedule {
   if (misses > 0) {
     const level = Math.max(start.level - 1, 0);
     return { level, nextReviewDate: addDays(now, intervalDays(level)), lastDrilledAt: now };
+  }
+  if (peeked) {
+    return {
+      level: start.level,
+      nextReviewDate: start.wasDue ? addDays(now, 1) : new Date(start.nextReviewDate),
+      lastDrilledAt: now,
+    };
   }
   if (start.wasDue) {
     const level = Math.min(start.level + 1, MAX_LEVEL);

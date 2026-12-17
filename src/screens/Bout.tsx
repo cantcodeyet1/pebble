@@ -12,6 +12,7 @@ import {
   ChallengeResult,
 } from "../services/ai.service";
 import { Arrow } from "../components/Arrow";
+import { BoutResult } from "../components/BoutResult";
 
 export type Mode = "drill" | "askesis";
 export type Filter = "starred" | "weak" | "mild" | "strong" | "new" | "register" | "manual" | "random";
@@ -47,6 +48,8 @@ interface BoutQuestion {
 interface SessionResult {
   logos: Logos;
   correct: boolean;
+  /** The learner looked at the meaning first, so this does not count as learnt */
+  peeked?: boolean;
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -214,27 +217,10 @@ const QTypeIcon = ({ type, size = 14 }: { type: QuestionType; size?: number }) =
   );
 };
 
-const OptIcon = ({ kind }: { kind: "correct" | "wrong" }) => (
-  <svg
-    className="opt-ic"
-    width="18"
-    height="18"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2.6"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    {kind === "correct" ? (
-      <polyline points="20 6 9 17 4 12" />
-    ) : (
-      <>
-        <line x1="18" y1="6" x2="6" y2="18" />
-        <line x1="6" y1="6" x2="18" y2="18" />
-      </>
-    )}
+const EyeIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+    <circle cx="12" cy="12" r="3" />
   </svg>
 );
 
@@ -352,8 +338,12 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
 
   // Per-session scheduling: each word is scheduled once from where it started, not once per answer
   const sessionWords = useRef(
-    new Map<string, { start: { level: number; nextReviewDate: Date; wasDue: boolean }; misses: number }>(),
+    new Map<string, { start: { level: number; nextReviewDate: Date; wasDue: boolean }; misses: number; peeked: boolean }>(),
   );
+  // Words the learner peeked at this session: they earn no mastery credit
+  const peekedWords = useRef(new Set<string>());
+  const [peeked, setPeeked] = useState(false); // peeked at the question on screen
+  const [peekOpen, setPeekOpen] = useState(false); // the peek sheet is showing
   const activityLogged = useRef(false);
 
   const currentQ = boutQuestions[qIndex] ?? null;
@@ -433,6 +423,9 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
     }
     setBoutQuestions(questions);
     sessionWords.current = new Map();
+    peekedWords.current = new Set();
+    setPeeked(false);
+    setPeekOpen(false);
     activityLogged.current = false;
     setSessionResults([]);
     setBoutDone(false);
@@ -452,7 +445,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
   const settleWord = (logos: Logos) => {
     const rec = sessionWords.current.get(logos.id);
     if (!rec) return;
-    const schedule = scheduleWord(rec.start, rec.misses);
+    const schedule = scheduleWord(rec.start, rec.misses, new Date(), rec.peeked);
     setSchedule(logos.id, schedule);
     updateLogos(logos.id, {
       mastery_level: schedule.level,
@@ -462,7 +455,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
   };
 
   const recordResult = (logos: Logos, correct: boolean) => {
-    setSessionResults((prev) => [...prev, { logos, correct }]);
+    setSessionResults((prev) => [...prev, { logos, correct, peeked: peekedWords.current.has(logos.id) }]);
 
     // Any answered question counts towards today's streak, in any mode
     if (!activityLogged.current) {
@@ -476,11 +469,20 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
       rec = {
         start: { level: logos.masteryLevel, nextReviewDate: logos.nextReviewDate, wasDue: isDue(logos) },
         misses: 0,
+        peeked: false,
       };
       sessionWords.current.set(logos.id, rec);
     }
+    if (peekedWords.current.has(logos.id)) rec.peeked = true;
     if (!correct) rec.misses += 1;
     settleWord(logos);
+  };
+
+  const doPeek = () => {
+    if (!currentQ || answered !== null) return;
+    peekedWords.current.add(currentQ.logos.id);
+    setPeeked(true);
+    setPeekOpen(true);
   };
 
   const pickAnswer = (idx: number) => {
@@ -506,6 +508,8 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
     if (qIndex < totalQ - 1) {
       setQIndex((i) => i + 1);
       setAnswered(null);
+      setPeeked(false);
+      setPeekOpen(false);
       setWriteInput("");
       setAiFeedback(null);
       setChallengeResult(null);
@@ -594,11 +598,16 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
 
   // ── derived end-screen stats ──────────────────────────────────────────────
 
-  const correctCount = sessionResults.filter((r) => r.correct).length;
-  const pct = sessionResults.length > 0 ? Math.round((correctCount / sessionResults.length) * 100) : 0;
+  // Peeked answers are shown separately: they neither raise the score nor count as misses
+  const peekedResults = sessionResults.filter((r) => r.peeked && r.correct);
+  const correctCount = sessionResults.filter((r) => r.correct && !r.peeked).length;
   const missed = sessionResults.filter((r) => !r.correct);
-  // Each word once in "Needs Review", even if it was missed several times
-  const missedWords = missed.filter((r, i) => missed.findIndex((m) => m.logos.id === r.logos.id) === i);
+  const scored = correctCount + missed.length;
+  const pct = scored > 0 ? Math.round((correctCount / scored) * 100) : 0;
+  // Each word once in these lists, even if it came up several times
+  const unique = (list: SessionResult[]) => list.filter((r, i) => list.findIndex((m) => m.logos.id === r.logos.id) === i);
+  const missedWords = unique(missed);
+  const peekedList = unique(peekedResults);
   const optLabels = ["A", "B", "C", "D"];
 
   // ── render ────────────────────────────────────────────────────────────────
@@ -652,7 +661,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
 
       {/*{/* ── THE BOUT ── */}
       {boutOpen && (
-        <div className={`bout-wrap${!boutDone && answered !== null ? " fb-open" : ""}`}>
+        <div className="bout-wrap">
           {boutDone ? (
             /* ── END SCREEN ── */
             <div
@@ -680,13 +689,13 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
                     fontSize: 72,
                     fontWeight: 600,
                     lineHeight: 1,
-                    color: pct >= 70 ? "var(--gold-bright)" : "#f87171",
+                    color: scored === 0 ? "var(--text-dim)" : pct >= 70 ? "var(--gold-bright)" : "#f87171",
                   }}
                 >
-                  {pct}%
+                  {scored > 0 ? `${pct}%` : "-"}
                 </div>
                 <div style={{ fontSize: 13, color: "var(--text-dim)", marginTop: 6 }}>
-                  {correctCount} of {sessionResults.length} correct
+                  {scored > 0 ? `${correctCount} of ${scored} correct` : "Everything was peeked at, so nothing was scored"}
                 </div>
               </div>
 
@@ -696,7 +705,7 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
                   {[
                     { val: correctCount, label: "Correct", color: "#4ade80" },
                     { val: missed.length, label: "Missed", color: "#f87171" },
-                    { val: sessionResults.length, label: "Total", color: "var(--gold)" },
+                    { val: peekedResults.length, label: "Peeked", color: "var(--gold)" },
                   ].map((stat, i, arr) => (
                     <React.Fragment key={stat.label}>
                       <div style={{ textAlign: "center", flex: 1 }}>
@@ -768,6 +777,35 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
                 </>
               )}
 
+              {/* Peeked words */}
+              {peekedList.length > 0 && (
+                <>
+                  <div className="section-label" style={{ marginBottom: 0 }}>
+                    Peeked, back tomorrow
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {peekedList.map((r) => (
+                      <div
+                        key={r.logos.id}
+                        style={{
+                          background: "rgba(212,160,23,.06)",
+                          border: "1px solid rgba(212,160,23,.18)",
+                          borderRadius: 10,
+                          padding: "10px 14px",
+                        }}
+                      >
+                        <div style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: 18, fontStyle: "italic", color: "var(--text)" }}>
+                          {r.logos.text}
+                        </div>
+                        <div style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 2, lineHeight: 1.5 }}>
+                          {r.logos.definition}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+
               {/* Actions */}
               <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8, paddingTop: 8 }}>
                 <button className="pal-enter-btn" onClick={() => void startBout()}>
@@ -830,282 +868,153 @@ export const Bout = forwardRef<BoutHandle, BoutProps>(({
                 </div>
               </div>
 
-              <div className={`q-card qt-${currentQ.qType}`} key={qIndex}>
-                <div className="q-type">
-                  <span className="q-type-ic">
-                    <QTypeIcon type={currentQ.qType} size={14} />
-                  </span>
-                  {qTypeLabel[currentQ.qType]}
-                </div>
-                {currentQ.qType !== "blank" && (
-                  <>
-                    <div className="q-word">{currentQ.logos.text}</div>
-                    {(currentQ.logos.phonetic || currentQ.logos.pos) && (
-                      <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 2 }}>
-                        {currentQ.logos.phonetic && <span className="lotd-sub">{currentQ.logos.phonetic}</span>}
-                        {currentQ.logos.pos && <span className="lotd-pos">{currentQ.logos.pos}</span>}
-                      </div>
+              {answered === null && (
+                <div className={`q-card qt-${currentQ.qType}`} key={`q-${qIndex}`}>
+                  <div className="q-head">
+                    <div className="q-type">
+                      <span className="q-type-ic">
+                        <QTypeIcon type={currentQ.qType} size={14} />
+                      </span>
+                      {qTypeLabel[currentQ.qType]}
+                    </div>
+                    {peeked || peekedWords.current.has(currentQ.logos.id) ? (
+                      <button className="peek-flag" onClick={() => setPeekOpen(true)} type="button">
+                        <EyeIcon /> Peeked
+                      </button>
+                    ) : (
+                      <button className="q-peek" onClick={doPeek} type="button">
+                        <EyeIcon /> Peek
+                      </button>
                     )}
-                  </>
-                )}
-                <div className="q-text">
-                  {currentQ.qType === "blank"
-                    ? (() => {
-                      const [before, after = ""] = currentQ.prompt.split("______");
-                      return (
-                        <>
-                          {before}
-                          <span className="blank">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
-                          {after}
-                        </>
-                      );
-                    })()
-                    : currentQ.prompt}
+                  </div>
+                  {currentQ.qType !== "blank" && (
+                    <>
+                      <div className="q-word">{currentQ.logos.text}</div>
+                      {(currentQ.logos.phonetic || currentQ.logos.pos) && (
+                        <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 2 }}>
+                          {currentQ.logos.phonetic && <span className="lotd-sub">{currentQ.logos.phonetic}</span>}
+                          {currentQ.logos.pos && <span className="lotd-pos">{currentQ.logos.pos}</span>}
+                        </div>
+                      )}
+                    </>
+                  )}
+                  <div className="q-text">
+                    {currentQ.qType === "blank"
+                      ? (() => {
+                        const [before, after = ""] = currentQ.prompt.split("______");
+                        return (
+                          <>
+                            {before}
+                            <span className="blank">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+                            {after}
+                          </>
+                        );
+                      })()
+                      : currentQ.prompt}
+                  </div>
                 </div>
-              </div>
+              )}
 
-              {currentQ.qType === "write" ? (
-                <div className="write-wrap">
+              {answered !== null ? (
+                (() => {
+                  const isWrite = currentQ.qType === "write";
+                  const baseCorrect = isWrite ? answered === 0 : answered === currentQ.correctIndex;
+                  return (
+                    <BoutResult
+                      key={`res-${qIndex}`}
+                      logos={currentQ.logos}
+                      qType={currentQ.qType}
+                      outcome={challengeResult?.accepted || baseCorrect ? "correct" : "wrong"}
+                      peeked={peekedWords.current.has(currentQ.logos.id)}
+                      prompt={currentQ.prompt}
+                      chosen={isWrite ? writeInput : currentQ.options[answered] ?? ""}
+                      answer={isWrite ? "" : currentQ.options[currentQ.correctIndex] ?? ""}
+                      why={isWrite ? aiFeedback ?? currentQ.feedback : currentQ.feedback}
+                      challenge={challengeResult}
+                      canChallenge={isWrite && answered === -1 && !challengeResult}
+                      retryQueued={!baseCorrect && !currentQ.isRetry && !challengeResult?.accepted}
+                      isLast={qIndex >= totalQ - 1}
+                      onChallenge={() => setChallengeOpen(true)}
+                      onContinue={nextQ}
+                    />
+                  );
+                })()
+              ) : currentQ.qType === "write" ? (
+                <div className="write-wrap" key={`w-${qIndex}`}>
                   <textarea
                     className="write-input"
                     placeholder="Write your sentence here…"
                     value={writeInput}
                     onChange={(e) => setWriteInput(e.target.value)}
-                    disabled={answered !== null}
                   />
                   <div className="write-meta">
                     <span>{writeInput.trim() ? writeInput.trim().split(/\s+/).length : 0} words</span>
                   </div>
-                  {answered === null && (
-                    <button
-                      disabled={!writeInput.trim() || evaluating}
-                      onClick={async () => {
-                        if (!writeInput.trim() || !currentQ) return;
-                        setEvaluating(true);
-                        try {
-                          const result = await evaluateSentence(
-                            currentQ.logos.text,
-                            currentQ.logos.definition,
-                            writeInput,
-                          );
-                          setAiFeedback(result.feedback);
-                          selfMark(result.correct);
-                        } catch {
-                          selfMark(false);
-                        } finally {
-                          setEvaluating(false);
-                        }
-                      }}
-                      className="bout-continue"
-                    >
-                      {evaluating ? "Evaluating…" : <>Submit <Arrow size={15} /></>}
-                    </button>
-                  )}
-                  {answered !== null && (
-                    <div
-                      className="feedback-bar"
-                      style={
-                        challengeResult?.accepted
-                          ? { background: "rgba(18,38,26,.96)", borderColor: "rgba(74,222,128,.25)" }
-                          : answered === -1 && !challengeResult
-                            ? { background: "rgba(46,18,18,.96)", borderColor: "rgba(248,113,113,.25)" }
-                            : {}
+                  <button
+                    disabled={!writeInput.trim() || evaluating}
+                    onClick={async () => {
+                      if (!writeInput.trim() || !currentQ) return;
+                      setEvaluating(true);
+                      try {
+                        const result = await evaluateSentence(
+                          currentQ.logos.text,
+                          currentQ.logos.definition,
+                          writeInput,
+                        );
+                        setAiFeedback(result.feedback);
+                        selfMark(result.correct);
+                      } catch {
+                        selfMark(false);
+                      } finally {
+                        setEvaluating(false);
                       }
-                    >
-                      {challengeResult ? (
-                        <>
-                          <div
-                            className="fb-correct"
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: 6,
-                              color: challengeResult.accepted ? "#4ade80" : "#f87171",
-                            }}
-                          >
-                            {challengeResult.accepted ? (
-                              <svg
-                                width="14"
-                                height="14"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="#4ade80"
-                                strokeWidth="2.5"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              >
-                                <polyline points="20 6 9 17 4 12" />
-                              </svg>
-                            ) : (
-                              <svg
-                                width="14"
-                                height="14"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="#f87171"
-                                strokeWidth="2.5"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              >
-                                <line x1="18" y1="6" x2="6" y2="18" />
-                                <line x1="6" y1="6" x2="18" y2="18" />
-                              </svg>
-                            )}
-                            {challengeResult.accepted ? "Accepted" : "Challenge Rejected"}
-                          </div>
-                          <div className="fb-note">{challengeResult.verdict}</div>
-                          <div className="fb-note" style={{ marginTop: 4, opacity: 0.75 }}>
-                            {challengeResult.learning}
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          {answered === 0 ? (
-                            <div className="fb-correct" style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                              <svg
-                                width="14"
-                                height="14"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="#4ade80"
-                                strokeWidth="2.5"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              >
-                                <polyline points="20 6 9 17 4 12" />
-                              </svg>
-                              Correct
-                            </div>
-                          ) : (
-                            <div
-                              className="fb-correct"
-                              style={{ display: "flex", alignItems: "center", gap: 6, color: "#f87171" }}
-                            >
-                              <svg
-                                width="14"
-                                height="14"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="#f87171"
-                                strokeWidth="2.5"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              >
-                                <line x1="18" y1="6" x2="6" y2="18" />
-                                <line x1="6" y1="6" x2="18" y2="18" />
-                              </svg>
-                              Needs work
-                            </div>
-                          )}
-                          <div className="fb-note">{aiFeedback ?? currentQ.feedback}</div>
-                          {answered === -1 && (
-                            <button
-                              onClick={() => setChallengeOpen(true)}
-                              style={{
-                                display: "inline-flex", alignItems: "center", gap: 5,
-                                background: "none",
-                                border: "none",
-                                color: "rgba(248,113,113,.75)",
-                                fontSize: 12,
-                                cursor: "pointer",
-                                padding: "4px 0 0",
-                                textDecoration: "underline",
-                                fontFamily: "'DM Sans', sans-serif",
-                                textAlign: "left",
-                              }}
-                            >
-                              Challenge this <Arrow size={13} />
-                            </button>
-                          )}
-                        </>
-                      )}
-                      <button className="bout-continue" onClick={nextQ}>
-                        {qIndex < totalQ - 1 ? <>Continue <Arrow size={15} /></> : "Finish Session"}
-                      </button>
-                    </div>
-                  )}
+                    }}
+                    className="bout-continue"
+                  >
+                    {evaluating ? "Evaluating…" : <>Submit <Arrow size={15} /></>}
+                  </button>
                 </div>
               ) : (
-                <>
-                  <div className={`ans-opts qo-${currentQ.qType}`} key={qIndex}>
-                    {currentQ.options.map((opt, i) => {
-                      let cls = "";
-                      if (answered !== null) {
-                        if (i === currentQ.correctIndex) cls = "correct";
-                        else if (i === answered && i !== currentQ.correctIndex) cls = "wrong";
-                      }
-                      return (
-                        <button
-                          key={i}
-                          className={`ans-opt${cls ? " " + cls : ""}`}
-                          onClick={() => pickAnswer(i)}
-                          disabled={answered !== null}
-                        >
-                          <div className="opt-l">{optLabels[i]}</div>
-                          <span className="opt-text">{opt}</span>
-                          {cls === "correct" && <OptIcon kind="correct" />}
-                          {cls === "wrong" && <OptIcon kind="wrong" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {answered !== null && (
-                    <div
-                      className="feedback-bar"
-                      style={
-                        answered !== currentQ.correctIndex
-                          ? { background: "rgba(46,18,18,.96)", borderColor: "rgba(248,113,113,.25)" }
-                          : {}
-                      }
-                    >
-                      {answered === currentQ.correctIndex ? (
-                        <div className="fb-correct" style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <svg
-                            width="14"
-                            height="14"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="#4ade80"
-                            strokeWidth="2.5"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <polyline points="20 6 9 17 4 12" />
-                          </svg>
-                          Correct: {currentQ.logos.text}
-                        </div>
-                      ) : (
-                        <div
-                          className="fb-correct"
-                          style={{ display: "flex", alignItems: "center", gap: 6, color: "#f87171" }}
-                        >
-                          <svg
-                            width="14"
-                            height="14"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="#f87171"
-                            strokeWidth="2.5"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <line x1="18" y1="6" x2="6" y2="18" />
-                            <line x1="6" y1="6" x2="18" y2="18" />
-                          </svg>
-                          Incorrect. "{currentQ.options[currentQ.correctIndex]}" was correct
-                        </div>
-                      )}
-                      <div className="fb-note">{currentQ.feedback}</div>
-                      <button className="bout-continue" onClick={nextQ}>
-                        {qIndex < totalQ - 1 ? <>Continue <Arrow size={15} /></> : "Finish Session"}
-                      </button>
-                    </div>
-                  )}
-                </>
+                <div className={`ans-opts qo-${currentQ.qType}`} key={`a-${qIndex}`}>
+                  {currentQ.options.map((opt, i) => (
+                    <button key={i} className="ans-opt" onClick={() => pickAnswer(i)}>
+                      <div className="opt-l">{optLabels[i]}</div>
+                      <span className="opt-text">{opt}</span>
+                    </button>
+                  ))}
+                </div>
               )}
             </>
           ) : null}
+        </div>
+      )}
+
+      {/* Peek sheet: floats over the screen, so the question layout never grows or scrolls */}
+      {boutOpen && peekOpen && currentQ && answered === null && (
+        <div className="peek-ov" onClick={() => setPeekOpen(false)}>
+          <div className="peek-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-handle" />
+            <div className="peek-body">
+              <div className="peek-word">{currentQ.logos.text}</div>
+              {(currentQ.logos.phonetic || currentQ.logos.pos) && (
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  {currentQ.logos.phonetic && <span className="lotd-sub">{currentQ.logos.phonetic}</span>}
+                  {currentQ.logos.pos && <span className="lotd-pos">{currentQ.logos.pos}</span>}
+                </div>
+              )}
+              <div className="peek-def">{currentQ.logos.definition}</div>
+              {currentQ.logos.exampleSentence && <div className="peek-ex">{currentQ.logos.exampleSentence}</div>}
+              {!!currentQ.logos.synonyms?.length && (
+                <div className="syn-row">
+                  {currentQ.logos.synonyms.map((syn) => (
+                    <span className="syn-chip" key={syn}>{syn}</span>
+                  ))}
+                </div>
+              )}
+              <div className="peek-note">You peeked, so this word won&apos;t count as learnt today.</div>
+            </div>
+            <button className="bout-continue" onClick={() => setPeekOpen(false)}>Back to the question</button>
+          </div>
         </div>
       )}
 

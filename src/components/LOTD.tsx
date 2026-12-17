@@ -5,37 +5,11 @@ import { Arrow } from "./Arrow";
 import { addLogos as dbAddLogos, findLogosByEntry } from "../db/logoi";
 import type { SlideData, Logos } from "../store";
 import LogoiAudio from "./LogoiAudio";
-
-const FALLBACK_SLIDES: SlideData[] = [
-  {
-    tier: "Word",
-    tc: "tb-word",
-    word: "Ephemeral",
-    ipa: "/ɪˈfem.ər.əl/",
-    pos: "Adjective",
-    register: "literary",
-    def: '"Lasting for a very short time; transitory."',
-    ex: '"The beauty of the sunset was ephemeral, fading into darkness within minutes."',
-    syns: ["Transient", "Fleeting", "Momentary"],
-    btnLabel: "Train this word",
-  },
-  {
-    tier: "Phrase",
-    tc: "tb-phrase",
-    word: "Bite the bullet",
-    ipa: "",
-    pos: "Idiomatic Expression",
-    register: "informal",
-    def: '"To endure a painful or difficult situation that is unavoidable."',
-    ex: '"I had to bite the bullet and rewrite the entire proposal from scratch."',
-    syns: ["Endure", "Soldier on", "Grin and bear it"],
-    btnLabel: "Train this phrase",
-  },
-];
+import { loadWordOfTheDay } from "../lib/wotd";
 
 export const LOTD = () => {
-  const { logoi, appendLogos, todaySlides } = usePebbleStore();
-  const slides = todaySlides ?? FALLBACK_SLIDES;
+  const { logoi, appendLogos, todaySlides, slidesStatus } = usePebbleStore();
+  const slides: SlideData[] = todaySlides ?? [];
 
   const navigate = useNavigate();
   const [slide, setSlide] = useState(0);
@@ -109,9 +83,7 @@ export const LOTD = () => {
     dragDeltaRef.current = 0;
   };
 
-  const [forceLoading, setForceLoading] = useState(false); // Set to false to exit
-
-  const slidesStatus = forceLoading ? "loading" : usePebbleStore.getState().slidesStatus;
+  const placeholder = slides.length === 0; // nothing to show yet: loading, or it failed
 
   return (
     <>
@@ -127,9 +99,15 @@ export const LOTD = () => {
           style={{ touchAction: "pan-y" }}
         >
           <div className="lotd-track" style={{ transform: `translateX(-${slide * 100}%)` }}>
-            {slides.map((s, i) => (
+            {(placeholder ? [null] : slides).map((s, i) => (
               <div className="lotd-slide" key={i}>
-                {slidesStatus === "loading" ? (
+                {s === null && slidesStatus === "error" ? (
+                  <div className="lotd-error">
+                    <div className="lotd-error-t">Today&apos;s word didn&apos;t load</div>
+                    <div className="lotd-error-s">Check your connection and try again.</div>
+                    <button className="train-btn" onClick={() => void loadWordOfTheDay()}>Try again</button>
+                  </div>
+                ) : s === null ? (
                   <div className="ai-skel">
                     {/* Header row: tier badge, "Today", save button */}
                     <div className="ai-skel-row" style={{ gap: 12, marginBottom: 10 }}>
